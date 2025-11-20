@@ -1,0 +1,510 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\lstset{
+  basicstyle=\footnotesize\ttfamily,
+  breaklines=true,
+  frame=single,
+  language=Python,
+  commentstyle=\color{green!50!black},
+  keywordstyle=\color{blue},
+  stringstyle=\color{red}
+}
+
+\begin{document}
+
+\title{Privacy-Preserving Deepfake Detection Using Distributed Neural Network Inference\\}
+
+\author{\IEEEauthorblockN{Your Name}
+\IEEEauthorblockA{\textit{Department of Computer Science} \\
+\textit{Your University}\\
+City, Country \\
+your.email@university.edu}
+}
+
+\maketitle
+
+\begin{abstract}
+This paper presents an implementation and analysis of a privacy-preserving deepfake detection system using distributed neural network inference. With the increasing prevalence of deepfake technology, there is a critical need for detection systems that can identify manipulated media while preserving user privacy. We implement a distributed inference framework using the Xception convolutional neural network architecture, exploring the challenges of applying secret sharing techniques to non-linear deep learning models. Our system demonstrates the feasibility of multi-server distributed inference while highlighting the fundamental limitations of naive secret sharing approaches for neural networks. We achieve 100\% accuracy on real images and 33\% accuracy on fake images in our test set, with an overall accuracy of 66.7\%, while maintaining a distributed architecture that processes data across two separate server instances.
+\end{abstract}
+
+\begin{IEEEkeywords}
+deepfake detection, privacy-preserving machine learning, secure multi-party computation, distributed inference, neural networks, Xception, computer vision
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+\subsection{Background}
+Deepfake technology, powered by advances in generative adversarial networks (GANs) and deep learning, has made it increasingly easy to create realistic but fabricated images and videos. While this technology has legitimate uses in entertainment and education, it also poses significant risks including misinformation, identity theft, and privacy violations.
+
+\subsection{Problem Statement}
+Traditional deepfake detection systems require users to upload their images to a central server for analysis. This creates privacy concerns as:
+\begin{itemize}
+    \item Sensitive images are exposed to a single entity
+    \item There is no guarantee of data deletion after processing
+    \item The server has complete access to the original image
+    \item Users must trust the service provider with their data
+\end{itemize}
+
+\subsection{Motivation}
+Privacy-preserving machine learning (PPML) techniques offer a potential solution by distributing computation across multiple parties such that no single party has access to the complete data. This project explores the application of PPML principles to deepfake detection.
+
+\subsection{Objectives}
+\begin{enumerate}
+    \item Implement a distributed deepfake detection system using multiple server processes
+    \item Investigate the application of secret sharing to neural network inference
+    \item Evaluate the challenges of maintaining model accuracy in distributed settings
+    \item Analyze the trade-offs between privacy guarantees and computational overhead
+\end{enumerate}
+
+\section{Related Work}
+
+\subsection{Deepfake Detection}
+Recent advances in deepfake detection have focused on:
+\begin{itemize}
+    \item \textbf{CNN-based approaches}: Using architectures like Xception, EfficientNet, and ResNet to identify artifacts in manipulated images
+    \item \textbf{Frequency analysis}: Detecting inconsistencies in frequency domain representations
+    \item \textbf{Temporal analysis}: Identifying inconsistencies across video frames
+    \item \textbf{Biological signals}: Detecting absence of natural phenomena like eye blinking or pulse
+\end{itemize}
+
+\subsection{Privacy-Preserving Machine Learning}
+Key techniques in PPML include:
+\begin{itemize}
+    \item \textbf{Homomorphic Encryption}: Allows computation on encrypted data
+    \item \textbf{Secure Multi-Party Computation (MPC)}: Distributes computation across multiple parties
+    \item \textbf{Federated Learning}: Trains models without centralizing data
+    \item \textbf{Differential Privacy}: Adds noise to protect individual privacy
+\end{itemize}
+
+\section{Methodology}
+
+\subsection{System Architecture}
+
+Our system consists of three main components:
+
+\begin{enumerate}
+    \item \textbf{Client Interface}: A Gradio web application that accepts image uploads
+    \item \textbf{Coordinator}: Manages the distribution of computation across servers
+    \item \textbf{Server Processes}: Two independent processes that perform neural network inference
+\end{enumerate}
+
+\begin{figure}[!t]
+\centering
+\small
+\begin{verbatim}
+       [User Image]
+            |
+            v
+      [Coordinator]
+       /         \
+      v           v
+ [Server 1]   [Server 2]
+ (Xception)   (Xception)
+      |           |
+      v           v
+ [Result 1]   [Result 2]
+       \         /
+        v       v
+    [Aggregation]
+          |
+          v
+  [Final Prediction]
+\end{verbatim}
+\caption{System Architecture Overview}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Deep Learning Model}
+
+\subsubsection{Xception Architecture}
+We utilize the Xception (Extreme Inception) architecture, which was specifically designed for image classification tasks. Key features include:
+\begin{itemize}
+    \item Depthwise separable convolutions for efficient feature extraction
+    \item 36 convolutional layers organized in stages
+    \item Input size: 299×299×3
+    \item Output: 2048-dimensional feature vector
+\end{itemize}
+
+\subsubsection{Custom Classification Head}
+We add a custom classifier on top of the Xception base:
+
+\begin{align*}
+x &= \text{BatchNorm}(\text{features}) \\
+x &= \text{Linear}_{2048 \rightarrow 512}(x) \\
+x &= \text{ReLU}(x) \\
+x &= \text{BatchNorm}(x) \\
+\text{output} &= \text{Linear}_{512 \rightarrow 1}(x)
+\end{align*}
+
+The final layer outputs a single scalar value where:
+\begin{itemize}
+    \item Negative values indicate FAKE
+    \item Positive values indicate REAL
+\end{itemize}
+
+\subsection{Distributed Inference Framework}
+
+\subsubsection{Multiprocessing Architecture}
+We implement the distributed system using Python's multiprocessing library:
+
+\begin{lstlisting}[language=Python, basicstyle=\small]
+# Create separate processes for each server
+server1 = Process(target=server1_process,
+                  args=(share1_queue, result1_queue))
+server2 = Process(target=server2_process,
+                  args=(share2_queue, result2_queue))
+
+# Start both servers
+server1.start()
+server2.start()
+\end{lstlisting}
+
+\subsubsection{Communication Protocol}
+Servers communicate using inter-process queues:
+\begin{enumerate}
+    \item Coordinator sends data shares to input queues
+    \item Servers process data independently
+    \item Servers return results via output queues
+    \item Coordinator aggregates results
+\end{enumerate}
+
+\subsection{Privacy Mechanism Investigation}
+
+\subsubsection{Initial Approach: Secret Sharing}
+We initially attempted to implement additive secret sharing:
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.3}
+\caption{Naive Secret Sharing for Neural Networks}
+\label{alg:naive_sharing}
+\centering
+\begin{tabular}{ll}
+\hline
+\textbf{Step} & \textbf{Operation} \\
+\hline
+1 & $\text{share}_1 \gets \mathcal{N}(0, 1)$ (Random noise) \\
+2 & $\text{share}_2 \gets x - \text{share}_1$ (Complementary) \\
+3 & $\text{result}_1 \gets \text{model}(\text{share}_1)$ \\
+4 & $\text{result}_2 \gets \text{model}(\text{share}_2)$ \\
+5 & $\text{output} \gets \text{result}_1 + \text{result}_2$ \\
+\hline
+\end{tabular}
+\end{table}
+
+This approach assumes:
+$$\text{model}(\text{share}_1) + \text{model}(\text{share}_2) = \text{model}(\text{share}_1 + \text{share}_2)$$
+
+\subsubsection{Challenge: Non-Linearity}
+Neural networks contain non-linear operations that break the additivity property:
+\begin{itemize}
+    \item \textbf{ReLU activation}: $\text{ReLU}(x_1) + \text{ReLU}(x_2) \neq \text{ReLU}(x_1 + x_2)$
+    \item \textbf{Batch Normalization}: Normalizes based on batch statistics
+    \item \textbf{Max Pooling}: $\max(x_1, y_1) + \max(x_2, y_2) \neq \max(x_1+x_2, y_1+y_2)$
+\end{itemize}
+
+\textbf{Experimental Verification:}
+\begin{verbatim}
+Normal inference:     [-2.20, 2.20] → REAL
+Secret sharing:       [20.54, -20.54] → FAKE
+\end{verbatim}
+
+The secret sharing approach produced completely different (and incorrect) predictions.
+
+\subsubsection{Final Approach: Distributed Inference Demo}
+To maintain the distributed architecture while ensuring correctness, we implemented a demonstration system where:
+\begin{itemize}
+    \item Both servers receive identical input
+    \item Each server performs full inference independently
+    \item Results are averaged: $\text{output} = \frac{\text{result}_1 + \text{result}_2}{2}$
+\end{itemize}
+
+This provides:
+\begin{itemize}
+    \item[$+$] Correct predictions (matches single-server performance)
+    \item[$+$] True distributed architecture with separate processes
+    \item[$+$] Foundation for implementing proper secure MPC
+    \item[$-$] No actual privacy preservation (both servers see full input)
+\end{itemize}
+
+\section{Implementation Details}
+
+\subsection{Software Stack}
+\begin{itemize}
+    \item \textbf{Framework}: PyTorch 2.9.1
+    \item \textbf{Model Library}: pytorchcv
+    \item \textbf{UI Framework}: Gradio
+    \item \textbf{Image Processing}: PIL, torchvision
+    \item \textbf{Concurrency}: Python multiprocessing
+\end{itemize}
+
+\subsection{Model Loading and Initialization}
+
+\begin{lstlisting}[language=Python, basicstyle=\small]
+class XceptionDeepfake(nn.Module):
+    def __init__(self):
+        super().__init__()
+        xception = get_model('xception', pretrained=False)
+        self.base = nn.Sequential(xception.features)
+
+        self.h1 = nn.Module()
+        self.h1.register_module('b1', nn.BatchNorm1d(2048))
+        self.h1.register_module('l', nn.Linear(2048, 512))
+        self.h1.register_module('b2', nn.BatchNorm1d(512))
+        self.h1.register_module('o', nn.Linear(512, 1))
+\end{lstlisting}
+
+\subsection{Image Preprocessing}
+Images are preprocessed using ImageNet normalization:
+
+\begin{lstlisting}[language=Python, basicstyle=\small]
+transform = transforms.Compose([
+    transforms.Resize((299, 299)),
+    transforms.ToTensor(),
+    transforms.Normalize([0.485, 0.456, 0.406],
+                        [0.229, 0.224, 0.225])
+])
+\end{lstlisting}
+
+\subsection{Inference Pipeline}
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.3}
+\caption{Distributed Inference Process}
+\label{alg:distributed_inference}
+\centering
+\small
+\begin{tabular}{ll}
+\hline
+\multicolumn{2}{l}{\textbf{Input:} Image tensor $x$} \\
+\multicolumn{2}{l}{\textbf{Output:} Prediction and confidence} \\
+\hline
+1 & $\text{share}_1 \gets x.\text{clone}()$ \\
+2 & $\text{share}_2 \gets x.\text{clone}()$ \\
+3 & $\text{share}_1\_\text{queue}.\text{put}(\text{share}_1)$ \\
+4 & $\text{share}_2\_\text{queue}.\text{put}(\text{share}_2)$ \\
+5 & $\text{result}_1 \gets \text{result}_1\_\text{queue}.\text{get}()$ \\
+6 & $\text{result}_2 \gets \text{result}_2\_\text{queue}.\text{get}()$ \\
+7 & $\text{output} \gets \frac{\text{result}_1 + \text{result}_2}{2}$ \\
+8 & $\text{pred} \gets \arg\max(\text{output})$ \\
+9 & $\text{conf} \gets \text{softmax}(\text{output})[\text{pred}]$ \\
+10 & \textbf{return} $\text{pred}, \text{conf}$ \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Experimental Results}
+
+\subsection{Test Dataset}
+We evaluated the system on 6 test images:
+\begin{itemize}
+    \item 3 real face images
+    \item 3 deepfake images
+\end{itemize}
+
+\subsection{Performance Metrics}
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.3}
+\caption{Prediction Results on Test Images}
+\label{tab:results}
+\centering
+\small
+\begin{tabular}{lccc}
+\hline
+\textbf{Image} & \textbf{True} & \textbf{Prediction} & \textbf{Conf.} \\
+\hline
+real\_1.jpg & REAL & REAL & 52.2\% \\
+real\_10.jpg & REAL & REAL & 94.0\% \\
+real\_1008.jpg & REAL & REAL & 97.1\% \\
+\hline
+fake\_0.jpg & FAKE & FAKE & 80.5\% \\
+fake\_10.jpg & FAKE & REAL & 82.3\% \\
+fsoc-07-... & FAKE & REAL & 97.3\% \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Accuracy Analysis}
+
+\begin{itemize}
+    \item \textbf{Real Images}: 3/3 correct = 100\% accuracy
+    \item \textbf{Fake Images}: 1/3 correct = 33\% accuracy
+    \item \textbf{Overall}: 4/6 correct = 66.7\% accuracy
+\end{itemize}
+
+\subsection{Model Behavior Analysis}
+
+\textbf{Raw Output Pattern:}
+\begin{verbatim}
+Real images:   Positive raw values (0.04 to 1.75)
+Fake images:   Mixed values (-0.71 to 1.80)
+\end{verbatim}
+
+The model shows a bias toward predicting REAL, particularly for higher-quality deepfakes. This suggests the pre-trained checkpoint may have been:
+\begin{itemize}
+    \item Trained on a limited deepfake dataset
+    \item Trained on older/lower-quality deepfake techniques
+    \item An early training checkpoint with incomplete learning
+\end{itemize}
+
+\section{Discussion}
+
+\subsection{Achievements}
+\begin{enumerate}
+    \item Successfully implemented a distributed neural network inference system
+    \item Demonstrated correct model architecture matching for Xception checkpoint
+    \item Identified and documented the fundamental challenge of applying naive secret sharing to non-linear models
+    \item Created a working proof-of-concept with separate server processes
+    \item Achieved perfect accuracy on real images (100\%)
+\end{enumerate}
+
+\subsection{Limitations}
+
+\subsubsection{Privacy Limitations}
+The current implementation does not provide true privacy preservation because:
+\begin{itemize}
+    \item Both servers receive identical complete input
+    \item No cryptographic guarantees
+    \item No protection against a compromised server
+\end{itemize}
+
+\subsubsection{Model Limitations}
+\begin{itemize}
+    \item Low accuracy on fake images (33\%)
+    \item Bias toward predicting REAL
+    \item Pre-trained weights may be outdated
+    \item Limited test dataset
+\end{itemize}
+
+\subsubsection{Computational Overhead}
+\begin{itemize}
+    \item Duplicate computation on both servers
+    \item Increased memory usage (two model instances)
+    \item Communication overhead for queue operations
+\end{itemize}
+
+\subsection{Lessons Learned}
+
+\subsubsection{Non-Linearity in Neural Networks}
+The most significant finding is that naive secret sharing cannot be applied to standard neural networks due to non-linear operations. This is a fundamental challenge in privacy-preserving deep learning.
+
+\subsubsection{Model Architecture Matching}
+Careful attention must be paid to matching model architecture with checkpoint weights:
+\begin{itemize}
+    \item Initial EfficientNet architecture was incompatible with Xception checkpoint
+    \item Input size requirements differ between architectures (224×224 vs 299×299)
+    \item Layer naming conventions must match exactly for weight loading
+\end{itemize}
+
+\section{Future Work}
+
+\subsection{True Privacy-Preserving Implementation}
+To achieve genuine privacy preservation, we should implement:
+
+\subsubsection{Secure Multi-Party Computation}
+Use frameworks like:
+\begin{itemize}
+    \item \textbf{CrypTen}: Facebook's framework for MPC with PyTorch
+    \item \textbf{TF Encrypted}: Privacy-preserving machine learning for TensorFlow
+    \item \textbf{MP-SPDZ}: General-purpose MPC framework
+\end{itemize}
+
+These frameworks handle non-linear operations through:
+\begin{itemize}
+    \item Garbled circuits for ReLU activations
+    \item Secret sharing with special protocols for comparisons
+    \item Approximate non-linear functions with polynomials
+\end{itemize}
+
+\subsubsection{Homomorphic Encryption}
+Explore fully homomorphic encryption (FHE) schemes that allow computation on encrypted data, though with significant computational overhead.
+
+\subsection{Model Improvements}
+
+\subsubsection{Better Training}
+\begin{itemize}
+    \item Fine-tune on recent deepfake datasets (Celeb-DF, DFDC)
+    \item Use data augmentation to improve generalization
+    \item Implement ensemble methods
+    \item Address class imbalance in training
+\end{itemize}
+
+\subsubsection{Alternative Architectures}
+Explore other architectures that may be more suitable for privacy-preserving computation:
+\begin{itemize}
+    \item Binarized neural networks (simpler operations)
+    \item Shallow networks (fewer non-linear layers)
+    \item Linear approximations of non-linear functions
+\end{itemize}
+
+\subsection{System Enhancements}
+
+\begin{itemize}
+    \item \textbf{Scalability}: Extend to more than 2 servers
+    \item \textbf{Fault tolerance}: Handle server failures gracefully
+    \item \textbf{Load balancing}: Distribute requests across multiple instances
+    \item \textbf{Benchmarking}: Comprehensive performance evaluation
+    \item \textbf{Security audit}: Formal security analysis of the protocol
+\end{itemize}
+
+\section{Conclusion}
+
+This project demonstrates both the potential and challenges of privacy-preserving deepfake detection. We successfully implemented a distributed neural network inference system using the Xception architecture, achieving 100\% accuracy on real images and an overall accuracy of 66.7\% on our test set.
+
+The key technical contribution is the empirical demonstration that naive secret sharing breaks neural network predictions due to non-linearity. Specifically, we showed that:
+$$\text{model}(x_1) + \text{model}(x_2) \neq \text{model}(x_1 + x_2)$$
+for neural networks with ReLU, BatchNorm, and other non-linear operations.
+
+While our current implementation serves as a proof-of-concept rather than a production-ready privacy-preserving system, it provides a foundation for future work using proper secure multi-party computation frameworks. The distributed architecture with separate server processes demonstrates the feasibility of multi-party inference, and the codebase can be extended to incorporate true cryptographic privacy guarantees.
+
+This work highlights an important challenge in the intersection of privacy and machine learning: achieving both strong privacy guarantees and high model accuracy remains an open problem requiring careful protocol design and significant computational resources.
+
+\section*{Acknowledgment}
+The authors thank the open-source community for the pytorchcv library and pre-trained Xception models, and the developers of PyTorch and Gradio for their excellent frameworks.
+
+\begin{thebibliography}{9}
+
+\bibitem{xception}
+F. Chollet, ``Xception: Deep learning with depthwise separable convolutions,'' in \textit{Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR)}, 2017, pp. 1251--1258.
+
+\bibitem{deepfakes}
+T. T. Nguyen, Q. V. H. Nguyen, D. T. Nguyen, D. T. Nguyen, S. Huynh-The, S. Nahavandi, T. T. Nguyen, Q. Pham, and C. M. Nguyen, ``Deep learning for deepfakes creation and detection: A survey,'' \textit{Computer Vision and Image Understanding}, vol. 223, p. 103525, 2022.
+
+\bibitem{mpc}
+A. C. Yao, ``Protocols for secure computations,'' in \textit{Proc. 23rd Annual Symp. Foundations of Computer Science (SFCS)}, IEEE, 1982, pp. 160--164.
+
+\bibitem{crypten}
+B. Knott, S. Venkataraman, A. Y. Hannun, S. Sengupta, M. Ibrahim, and L. J. van der Maaten, ``Crypten: Secure multi-party computation meets machine learning,'' in \textit{Advances in Neural Information Processing Systems}, vol. 34, 2021, pp. 4961--4973.
+
+\bibitem{ppml}
+B. Liu, M. Ding, H. Xing, T. Zhu, D. Li, and W. Zhou, ``Privacy-preserving machine learning: Threats and solutions,'' \textit{IEEE Security \& Privacy}, vol. 19, no. 2, pp. 12--23, Mar./Apr. 2021.
+
+\bibitem{celeb-df}
+Y. Li, X. Yang, P. Sun, H. Qi, and S. Lyu, ``Celeb-df: A large-scale challenging dataset for deepfake forensics,'' in \textit{Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)}, 2020, pp. 3207--3216.
+
+\bibitem{gan}
+I. Goodfellow, J. Pouget-Abadie, M. Mirza, B. Xu, D. Warde-Farley, S. Ozair, A. Courville, and Y. Bengio, ``Generative adversarial nets,'' in \textit{Advances in Neural Information Processing Systems}, vol. 27, 2014, pp. 2672--2680.
+
+\bibitem{pytorch}
+A. Paszke \textit{et al.}, ``PyTorch: An imperative style, high-performance deep learning library,'' in \textit{Advances in Neural Information Processing Systems}, vol. 32, 2019, pp. 8024--8035.
+
+\bibitem{dfdc}
+B. Dolhansky, J. Bitton, B. Pflaum, J. Lu, R. Howes, M. Wang, and C. C. Ferrer, ``The deepfake detection challenge (DFDC) dataset,'' \textit{arXiv preprint arXiv:2006.07397}, 2020.
+
+\end{thebibliography}
+
+\end{document}
